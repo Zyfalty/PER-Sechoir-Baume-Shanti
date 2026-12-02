@@ -152,6 +152,7 @@ bool commande_v3 = false;
 // float can_Text = 15.0;
 
 // TEST 4 : mode manuel
+// (valeurs de depart, modifiables ensuite avec : T Tdes Tv1 Tv2 Text)
 float can_Tdes = 25.0;
 float can_Tv1  = 25.0;
 float can_Tv2  = 25.0;
@@ -349,6 +350,46 @@ Entrees lire_capteurs() {
   e.mode_manuel = mode_manuel;
 
   return e;
+}
+
+
+// ============================================================================
+// 6b. TEST - SAISIE DES TEMPERATURES PAR LE MONITEUR SERIE
+// *** A RETIRER quand la reception CAN sera en place ***
+//
+// Format a taper :  T Tdes Tv1 Tv2 Text
+// Exemple        :  T 25 25 25 15
+// ============================================================================
+
+void lire_commande_test() {
+
+  // Rien recu : on ne fait rien
+  if (Serial.available() == 0) {
+    return;
+  }
+
+  // On ne traite que les lignes qui commencent par T
+  char c = Serial.read();
+
+  if (c != 'T' && c != 't') {
+    return;
+  }
+
+  // Lecture des 4 temperatures, dans l'ordre
+  can_Tdes = Serial.parseFloat();
+  can_Tv1  = Serial.parseFloat();
+  can_Tv2  = Serial.parseFloat();
+  can_Text = Serial.parseFloat();
+
+  // Confirmation dans le moniteur serie
+  Serial.print("TEST : Tdes=");
+  Serial.print(can_Tdes, 1);
+  Serial.print(" Tv1=");
+  Serial.print(can_Tv1, 1);
+  Serial.print(" Tv2=");
+  Serial.print(can_Tv2, 1);
+  Serial.print(" Text=");
+  Serial.println(can_Text, 1);
 }
 
 
@@ -916,6 +957,7 @@ void loop() {
 
 
   // 4. Lecture des temperatures
+  lire_commande_test();   // TEST - A RETIRER avec le CAN
   Entrees e = lire_capteurs();
 
 
