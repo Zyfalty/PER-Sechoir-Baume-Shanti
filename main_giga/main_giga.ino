@@ -1,4 +1,3 @@
-
 // ============================================================================
 // ENIB 2026-2027
 // PER MODULE - PROJET SECHOIR BAUME SHANTI
@@ -38,9 +37,6 @@ const int PIN_VT2_FERM = 37;
 const float TSECHAGE_MIN = 20.0;
 const float TSECHAGE_MAX = 35.0;
 const float TLIM_DES = 5.0;
-
-// Duree maximale du cycle automatique : 1 heure
-const unsigned long TPS_MAX = 3600000UL;
 
 // Duree de mouvement Belimo pour 90 degres
 const unsigned long DUREE_90_DEG_MS = 75000UL;
@@ -109,6 +105,10 @@ struct BoutonDebounce {
 };
 
 
+// Prototype : annonce la fonction nom_etat() definie plus bas (section 12)
+const char* nom_etat(Etat e);
+
+
 // ============================================================================
 // 4. VARIABLES GLOBALES
 // ============================================================================
@@ -118,7 +118,8 @@ Etat etat = ARRET;
 
 unsigned long entree_etat = 0;
 
-// Chronometrage du cycle automatique
+// Chronometrage du cycle automatique (affichage uniquement :
+// le mode auto fonctionne en continu, sans duree maximale)
 unsigned long debut_cycle = 0;
 bool cycle_auto_actif = false;
 
@@ -132,11 +133,29 @@ bool commande_vent2 = false;
 bool commande_v3 = false;
 
 // Mesures provisoires en attendant la reception CAN
-float can_Tdes = 0.0;
-float can_Tv1  = 0.0;
-float can_Tv2  = 0.0;
-float can_Text = 0.0;
+// TEST 1 : circuit ouvert attendu
+// float can_Tdes = 25.0;
+// float can_Tv1  = 25.0;
+// float can_Tv2  = 25.0;
+// float can_Text = 30.0;
 
+// TEST 2 : circuit ferme attendu
+// float can_Tdes = 25.0;
+// float can_Tv1  = 25.0;
+// float can_Tv2  = 25.0;
+// float can_Text = 15.0;
+
+// TEST 3 : ARRET attendu (moyenne hors plage 20-35)
+// float can_Tdes = 10.0;
+// float can_Tv1  = 10.0;
+// float can_Tv2  = 10.0;
+// float can_Text = 15.0;
+
+// TEST 4 : mode manuel
+float can_Tdes = 25.0;
+float can_Tv1  = 25.0;
+float can_Tv2  = 25.0;
+float can_Text = 30.0;
 
 // Boutons avec anti-rebond
 
@@ -374,17 +393,6 @@ bool trop_froid(Entrees e) {
 }
 
 
-// Verification de la duree totale du cycle
-bool tps_ecoule() {
-
-  if (!cycle_auto_actif) {
-    return false;
-  }
-
-  return millis() - debut_cycle >= TPS_MAX;
-}
-
-
 // Recherche de la temperature maximale
 float max_des_3(float t1, float t2, float t3) {
 
@@ -500,10 +508,11 @@ void fsm_update(Entrees e) {
 
     case CIRCUIT_OUVERT:
 
-      // Conditions d'arret
-      if (trop_froid(e) ||
-          !plage_ok(e) ||
-          tps_ecoule()) {
+      // Conditions d'arret : activation du mode manuel ou probleme
+      // de temperature (mode auto en continu, sans duree maximale)
+      if (e.mode_manuel ||
+          trop_froid(e) ||
+          !plage_ok(e)) {
 
         changer(ARRET);
       }
@@ -524,10 +533,11 @@ void fsm_update(Entrees e) {
 
     case CIRCUIT_FERME:
 
-      // Conditions d'arret
-      if (trop_froid(e) ||
-          !plage_ok(e) ||
-          tps_ecoule()) {
+      // Conditions d'arret : activation du mode manuel ou probleme
+      // de temperature (mode auto en continu, sans duree maximale)
+      if (e.mode_manuel ||
+          trop_froid(e) ||
+          !plage_ok(e)) {
 
         changer(ARRET);
       }
