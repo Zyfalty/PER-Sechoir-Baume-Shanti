@@ -9,7 +9,7 @@
 // 1. BROCHES
 // ============================================================================
 
-// Boutons : INPUT_PULLUP, appuyé = LOW
+// Boutons : INPUT_PULLUP, appuye = LOW
 const int PIN_BTN_MANUEL = 22;
 const int PIN_BTN_DESU   = 23;
 const int PIN_BTN_VENT1  = 24;
@@ -30,6 +30,7 @@ const int PIN_VT1_FERM = 36;
 const int PIN_VT2_OUV  = 34;
 const int PIN_VT2_FERM = 37;
 
+
 // ============================================================================
 // 2. CONSTANTES
 // ============================================================================
@@ -38,9 +39,12 @@ const float TSECHAGE_MIN = 20.0;
 const float TSECHAGE_MAX = 35.0;
 const float TLIM_DES = 5.0;
 
-const unsigned long TPS_MAX = 3600000UL; // 1 heure par cycle
+// Duree maximale du cycle automatique : 1 heure
+const unsigned long TPS_MAX = 3600000UL;
 
+// Duree de mouvement Belimo pour 90 degres
 const unsigned long DUREE_90_DEG_MS = 75000UL;
+
 const float ANGLE_MAX = 90.0;
 const float TOLERANCE_ANGLE = 0.5;
 
@@ -48,7 +52,9 @@ const float ANGLE_ETAT_1 = 0.0;
 const float ANGLE_ETAT_2 = 45.0;
 const float ANGLE_ETAT_3 = 90.0;
 
+// Anti-rebond des boutons
 const unsigned long ANTI_REBOND = 50;
+
 
 // ============================================================================
 // 3. ETATS ET STRUCTURES
@@ -95,7 +101,6 @@ struct MoteurVanne3Pts {
   unsigned long derniere_maj;
 };
 
-// Gestion anti-rebond d'un bouton
 struct BoutonDebounce {
   int pin;
   bool lecture_precedente;
@@ -103,30 +108,52 @@ struct BoutonDebounce {
   unsigned long dernier_changement;
 };
 
+
 // ============================================================================
 // 4. VARIABLES GLOBALES
 // ============================================================================
 
+// Etat actuel de la machine
 Etat etat = ARRET;
 
 unsigned long entree_etat = 0;
 
-// Chronométrage du cycle automatique
+// Chronometrage du cycle automatique
 unsigned long debut_cycle = 0;
 bool cycle_auto_actif = false;
 
-// Mode manuel mémorisé
+// Mode manuel memorise
 bool mode_manuel = false;
 
-// Mesures provisoires en attendant la réception CAN
+// Etats memorises des actionneurs en mode manuel
+bool commande_desu = false;
+bool commande_vent1 = false;
+bool commande_vent2 = false;
+bool commande_v3 = false;
+
+// Mesures provisoires en attendant la reception CAN
 float can_Tdes = 0.0;
 float can_Tv1  = 0.0;
 float can_Tv2  = 0.0;
 float can_Text = 0.0;
 
+
 // Boutons avec anti-rebond
+
 BoutonDebounce btn_manuel = {
   PIN_BTN_MANUEL, HIGH, HIGH, 0
+};
+
+BoutonDebounce btn_desu = {
+  PIN_BTN_DESU, HIGH, HIGH, 0
+};
+
+BoutonDebounce btn_vent1 = {
+  PIN_BTN_VENT1, HIGH, HIGH, 0
+};
+
+BoutonDebounce btn_vent2 = {
+  PIN_BTN_VENT2, HIGH, HIGH, 0
 };
 
 BoutonDebounce btn_vt1 = {
@@ -137,9 +164,15 @@ BoutonDebounce btn_vt2 = {
   PIN_BTN_VT2, HIGH, HIGH, 0
 };
 
-// Positions demandées manuellement
+BoutonDebounce btn_v3 = {
+  PIN_BTN_V3, HIGH, HIGH, 0
+};
+
+
+// Positions demandees manuellement
 PosVanne3Voies position_manuelle_vt1 = ETAT_1;
 PosVanne3Voies position_manuelle_vt2 = ETAT_1;
+
 
 // Estimation des positions des vannes
 MoteurVanne3Pts moteur_vt1 = {
@@ -150,14 +183,16 @@ MoteurVanne3Pts moteur_vt2 = {
   PIN_VT2_OUV, PIN_VT2_FERM, 0.0, 0.0, 0, 0
 };
 
+
 // ============================================================================
 // 5. GESTION DES BOUTONS
 // ============================================================================
 
-// Retourne true une seule fois par nouvel appui stable
-bool nouvel_appui(BoutonDebounce &b) {
+// Actualise l'etat du bouton et detecte un nouvel appui
+bool actualiser_bouton(BoutonDebounce &b) {
 
   bool lecture = digitalRead(b.pin);
+  bool appui_detecte = false;
 
   if (lecture != b.lecture_precedente) {
     b.lecture_precedente = lecture;
@@ -171,20 +206,22 @@ bool nouvel_appui(BoutonDebounce &b) {
       b.etat_stable = lecture;
 
       if (b.etat_stable == LOW) {
-        return true;
+        appui_detecte = true;
       }
     }
   }
 
-  return false;
+  return appui_detecte;
 }
 
-// Lecture d'un bouton momentané
-bool bouton(int pin) {
-  return digitalRead(pin) == LOW;
+
+// Retourne true une seule fois par nouvel appui stable
+bool nouvel_appui(BoutonDebounce &b) {
+  return actualiser_bouton(b);
 }
 
-// Activation / désactivation du mode manuel
+
+// Activation / desactivation du mode manuel
 void gerer_mode_manuel() {
 
   if (nouvel_appui(btn_manuel)) {
@@ -196,31 +233,82 @@ void gerer_mode_manuel() {
   }
 }
 
-// Sélection successive des positions des vannes
+
+// Selection successive des positions des vannes
 PosVanne3Voies position_suivante(PosVanne3Voies position) {
 
   switch (position) {
 
-    case ETAT_1: return ETAT_2;
-    case ETAT_2: return ETAT_3;
-    case ETAT_3: return ETAT_1;
+    case ETAT_1:
+      return ETAT_2;
 
-    default: return ETAT_1;
+    case ETAT_2:
+      return ETAT_3;
+
+    case ETAT_3:
+      return ETAT_1;
+
+    default:
+      return ETAT_1;
   }
 }
 
+
+// Gestion des positions manuelles VT1 et VT2
 void gerer_positions_manuelles() {
 
   if (nouvel_appui(btn_vt1)) {
+
     position_manuelle_vt1 =
       position_suivante(position_manuelle_vt1);
   }
 
   if (nouvel_appui(btn_vt2)) {
+
     position_manuelle_vt2 =
       position_suivante(position_manuelle_vt2);
   }
 }
+
+
+// Gestion des commandes manuelles par bascule
+void gerer_commandes_manuelles() {
+
+  // Lecture des boutons a chaque passage dans loop()
+  bool appui_desu = nouvel_appui(btn_desu);
+  bool appui_vent1 = nouvel_appui(btn_vent1);
+  bool appui_vent2 = nouvel_appui(btn_vent2);
+  bool appui_v3 = nouvel_appui(btn_v3);
+
+  // Hors du mode manuel : toutes les commandes sont a OFF
+  if (!mode_manuel) {
+
+    commande_desu = false;
+    commande_vent1 = false;
+    commande_vent2 = false;
+    commande_v3 = false;
+
+    return;
+  }
+
+  // Un nouvel appui inverse l'etat de l'actionneur
+  if (appui_desu) {
+    commande_desu = !commande_desu;
+  }
+
+  if (appui_vent1) {
+    commande_vent1 = !commande_vent1;
+  }
+
+  if (appui_vent2) {
+    commande_vent2 = !commande_vent2;
+  }
+
+  if (appui_v3) {
+    commande_v3 = !commande_v3;
+  }
+}
+
 
 // ============================================================================
 // 6. LECTURE DES CAPTEURS
@@ -230,11 +318,13 @@ Entrees lire_capteurs() {
 
   Entrees e;
 
+  // Valeurs provisoires en attendant le CAN
   e.Tdes = can_Tdes;
   e.Tv1  = can_Tv1;
   e.Tv2  = can_Tv2;
   e.Text = can_Text;
 
+  // Moyenne des trois temperatures internes
   e.T = (e.Tdes + e.Tv1 + e.Tv2) / 3.0;
 
   e.mode_manuel = mode_manuel;
@@ -242,37 +332,49 @@ Entrees lire_capteurs() {
   return e;
 }
 
+
 // ============================================================================
 // 7. FONCTIONS UTILITAIRES
 // ============================================================================
 
+// Changement d'etat de la FSM
 void changer(Etat nouveau) {
 
-  // Début d'un cycle automatique
+  // Debut d'un cycle automatique
   if (etat == ARRET &&
-      (nouveau == CIRCUIT_OUVERT || nouveau == CIRCUIT_FERME)) {
+      (nouveau == CIRCUIT_OUVERT ||
+       nouveau == CIRCUIT_FERME)) {
 
     debut_cycle = millis();
     cycle_auto_actif = true;
   }
 
-  // Fin du cycle automatique ou retour à l'arrêt
+  // Fin du cycle automatique ou retour a l'arret
   if (nouveau == ARRET) {
     cycle_auto_actif = false;
   }
 
   etat = nouveau;
   entree_etat = millis();
+
+  Serial.print("Nouvel etat : ");
+  Serial.println(nom_etat(etat));
 }
 
+
+// Verification de la plage de sechage
 bool plage_ok(Entrees e) {
   return e.T > TSECHAGE_MIN && e.T < TSECHAGE_MAX;
 }
 
+
+// Verification de la temperature trop basse
 bool trop_froid(Entrees e) {
   return e.T < TLIM_DES;
 }
 
+
+// Verification de la duree totale du cycle
 bool tps_ecoule() {
 
   if (!cycle_auto_actif) {
@@ -282,6 +384,8 @@ bool tps_ecoule() {
   return millis() - debut_cycle >= TPS_MAX;
 }
 
+
+// Recherche de la temperature maximale
 float max_des_3(float t1, float t2, float t3) {
 
   float resultat = t1;
@@ -292,6 +396,8 @@ float max_des_3(float t1, float t2, float t3) {
   return resultat;
 }
 
+
+// Recherche de la temperature minimale
 float min_des_3(float t1, float t2, float t3) {
 
   float resultat = t1;
@@ -302,17 +408,26 @@ float min_des_3(float t1, float t2, float t3) {
   return resultat;
 }
 
+
+// Conversion position vers angle
 float position_vers_angle(PosVanne3Voies pos) {
 
   switch (pos) {
 
-    case ETAT_1: return ANGLE_ETAT_1;
-    case ETAT_2: return ANGLE_ETAT_2;
-    case ETAT_3: return ANGLE_ETAT_3;
+    case ETAT_1:
+      return ANGLE_ETAT_1;
 
-    default: return -1.0;
+    case ETAT_2:
+      return ANGLE_ETAT_2;
+
+    case ETAT_3:
+      return ANGLE_ETAT_3;
+
+    default:
+      return -1.0;
   }
 }
+
 
 // ============================================================================
 // 8. MACHINE A ETATS
@@ -322,23 +437,33 @@ void fsm_update(Entrees e) {
 
   switch (etat) {
 
+    // ------------------------------------------------------------------------
+    // ETAT ARRET
+    // ------------------------------------------------------------------------
+
     case ARRET:
 
-      if (e.mode_manuel && plage_ok(e) && !trop_froid(e)) {
+      // Passage en mode manuel
+      if (e.mode_manuel &&
+          plage_ok(e) &&
+          !trop_froid(e)) {
 
         changer(MANUEL);
       }
 
+      // Fonctionnement automatique
       else if (!e.mode_manuel &&
                plage_ok(e) &&
                !trop_froid(e)) {
 
+        // Conditions du circuit ouvert
         if (e.Text > max_des_3(e.Tdes, e.Tv1, e.Tv2) &&
             e.Text > TLIM_DES) {
 
           changer(CIRCUIT_OUVERT);
         }
 
+        // Sinon : circuit ferme
         else {
 
           changer(CIRCUIT_FERME);
@@ -348,7 +473,16 @@ void fsm_update(Entrees e) {
       break;
 
 
+    // ------------------------------------------------------------------------
+    // ETAT MANUEL
+    // ------------------------------------------------------------------------
+
     case MANUEL:
+
+      // Sortie du mode manuel si :
+      // - mode manuel desactive
+      // - temperature hors plage
+      // - temperature trop basse
 
       if (!e.mode_manuel ||
           !plage_ok(e) ||
@@ -360,8 +494,13 @@ void fsm_update(Entrees e) {
       break;
 
 
+    // ------------------------------------------------------------------------
+    // ETAT CIRCUIT OUVERT
+    // ------------------------------------------------------------------------
+
     case CIRCUIT_OUVERT:
 
+      // Conditions d'arret
       if (trop_froid(e) ||
           !plage_ok(e) ||
           tps_ecoule()) {
@@ -369,7 +508,9 @@ void fsm_update(Entrees e) {
         changer(ARRET);
       }
 
-      else if (e.Text < min_des_3(e.Tdes, e.Tv1, e.Tv2)) {
+      // Passage au circuit ferme
+      else if (e.Text <
+               min_des_3(e.Tdes, e.Tv1, e.Tv2)) {
 
         changer(CIRCUIT_FERME);
       }
@@ -377,8 +518,13 @@ void fsm_update(Entrees e) {
       break;
 
 
+    // ------------------------------------------------------------------------
+    // ETAT CIRCUIT FERME
+    // ------------------------------------------------------------------------
+
     case CIRCUIT_FERME:
 
+      // Conditions d'arret
       if (trop_froid(e) ||
           !plage_ok(e) ||
           tps_ecoule()) {
@@ -386,7 +532,9 @@ void fsm_update(Entrees e) {
         changer(ARRET);
       }
 
-      else if (e.Text > max_des_3(e.Tdes, e.Tv1, e.Tv2) &&
+      // Passage au circuit ouvert
+      else if (e.Text >
+               max_des_3(e.Tdes, e.Tv1, e.Tv2) &&
                e.Text > TLIM_DES) {
 
         changer(CIRCUIT_OUVERT);
@@ -396,6 +544,7 @@ void fsm_update(Entrees e) {
   }
 }
 
+
 // ============================================================================
 // 9. CALCUL DES SORTIES
 // ============================================================================
@@ -404,34 +553,76 @@ Sorties sorties_selon_etat(Etat etat_courant, Sorties manuel) {
 
   switch (etat_courant) {
 
+    // ------------------------------------------------------------------------
+    // ARRET : tous les actionneurs a l'arret
+    // ------------------------------------------------------------------------
+
     case ARRET:
+
       return {
-        false, false, false,
-        VANNE_XX, VANNE_XX, false
+        false,
+        false,
+        false,
+        VANNE_XX,
+        VANNE_XX,
+        false
       };
+
+
+    // ------------------------------------------------------------------------
+    // MANUEL : sorties issues des commandes manuelles
+    // ------------------------------------------------------------------------
 
     case MANUEL:
+
       return manuel;
 
+
+    // ------------------------------------------------------------------------
+    // CIRCUIT OUVERT
+    // ------------------------------------------------------------------------
+
     case CIRCUIT_OUVERT:
+
       return {
-        false, true, true,
-        ETAT_1, ETAT_2, true
+        false,   // DESU
+        true,    // VENT1
+        true,    // VENT2
+        ETAT_1,  // VT1 : 0 degre
+        ETAT_2,  // VT2 : 45 degres
+        true     // V3
       };
+
+
+    // ------------------------------------------------------------------------
+    // CIRCUIT FERME
+    // ------------------------------------------------------------------------
 
     case CIRCUIT_FERME:
+
       return {
-        true, true, true,
-        ETAT_2, ETAT_3, false
+        true,    // DESU
+        true,    // VENT1
+        true,    // VENT2
+        ETAT_2,  // VT1 : 45 degres
+        ETAT_3,  // VT2 : 90 degres
+        false    // V3
       };
 
+
     default:
+
       return {
-        false, false, false,
-        VANNE_XX, VANNE_XX, false
+        false,
+        false,
+        false,
+        VANNE_XX,
+        VANNE_XX,
+        false
       };
   }
 }
+
 
 // ============================================================================
 // 10. PILOTAGE DES VANNES BELIMO
@@ -451,7 +642,8 @@ void piloter_vanne_3pts(
   unsigned long dt = maintenant - m.derniere_maj;
   m.derniere_maj = maintenant;
 
-  // Mise à jour de l'angle estimé
+
+  // Mise a jour de l'angle estime
   if (m.direction != 0 && dt > 0) {
 
     float delta_angle =
@@ -468,7 +660,8 @@ void piloter_vanne_3pts(
     }
   }
 
-  // Etat ARRET : aucun mouvement commandé
+
+  // Etat ARRET : aucun mouvement commande
   if (pos_demandee == VANNE_XX) {
 
     m.direction = 0;
@@ -479,31 +672,37 @@ void piloter_vanne_3pts(
     return;
   }
 
+
   m.angle_cible = position_vers_angle(pos_demandee);
 
   float erreur = m.angle_cible - m.angle_actuel;
 
+
+  // Mouvement vers l'ouverture
   if (erreur > TOLERANCE_ANGLE) {
 
-    // Vers 90 degrés
+    // Interverrouillage logiciel
     digitalWrite(m.pin_ferm, LOW);
     digitalWrite(m.pin_ouv, HIGH);
 
     m.direction = 1;
   }
 
+
+  // Mouvement vers la fermeture
   else if (erreur < -TOLERANCE_ANGLE) {
 
-    // Vers 0 degré
+    // Interverrouillage logiciel
     digitalWrite(m.pin_ouv, LOW);
     digitalWrite(m.pin_ferm, HIGH);
 
     m.direction = -1;
   }
 
+
+  // Position cible atteinte
   else {
 
-    // Position cible atteinte
     m.direction = 0;
     m.angle_actuel = m.angle_cible;
 
@@ -511,6 +710,7 @@ void piloter_vanne_3pts(
     digitalWrite(m.pin_ferm, LOW);
   }
 }
+
 
 // ============================================================================
 // 11. APPLICATION DES SORTIES
@@ -527,6 +727,7 @@ void appliquer(Sorties s) {
   piloter_vanne_3pts(moteur_vt2, s.vt2);
 }
 
+
 // ============================================================================
 // 12. AFFICHAGE SERIE
 // ============================================================================
@@ -535,14 +736,23 @@ const char* nom_etat(Etat e) {
 
   switch (e) {
 
-    case ARRET: return "ARRET";
-    case MANUEL: return "MANUEL";
-    case CIRCUIT_OUVERT: return "CIRCUIT_OUVERT";
-    case CIRCUIT_FERME: return "CIRCUIT_FERME";
+    case ARRET:
+      return "ARRET";
 
-    default: return "ETAT_INCONNU";
+    case MANUEL:
+      return "MANUEL";
+
+    case CIRCUIT_OUVERT:
+      return "CIRCUIT_OUVERT";
+
+    case CIRCUIT_FERME:
+      return "CIRCUIT_FERME";
+
+    default:
+      return "ETAT_INCONNU";
   }
 }
+
 
 void afficher(Entrees e, Sorties s) {
 
@@ -581,6 +791,7 @@ void afficher(Entrees e, Sorties s) {
   Serial.print(s.v3);
 
   if (cycle_auto_actif) {
+
     Serial.print(" | Temps cycle (s) : ");
     Serial.print((millis() - debut_cycle) / 1000);
   }
@@ -588,15 +799,32 @@ void afficher(Entrees e, Sorties s) {
   Serial.println();
 }
 
+
 // ============================================================================
-// 13. SETUP
+// 13. INITIALISATION DES BOUTONS
+// ============================================================================
+
+void initialiser_bouton(BoutonDebounce &b) {
+
+  b.lecture_precedente = digitalRead(b.pin);
+  b.etat_stable = b.lecture_precedente;
+  b.dernier_changement = millis();
+}
+
+
+// ============================================================================
+// 14. SETUP
 // ============================================================================
 
 void setup() {
 
   Serial.begin(115200);
 
-  // Boutons
+
+  // --------------------------------------------------------------------------
+  // Initialisation des boutons
+  // --------------------------------------------------------------------------
+
   pinMode(PIN_BTN_MANUEL, INPUT_PULLUP);
   pinMode(PIN_BTN_DESU, INPUT_PULLUP);
   pinMode(PIN_BTN_VENT1, INPUT_PULLUP);
@@ -605,7 +833,11 @@ void setup() {
   pinMode(PIN_BTN_VT2, INPUT_PULLUP);
   pinMode(PIN_BTN_V3, INPUT_PULLUP);
 
-  // Actionneurs
+
+  // --------------------------------------------------------------------------
+  // Initialisation des actionneurs
+  // --------------------------------------------------------------------------
+
   pinMode(PIN_DESU, OUTPUT);
   pinMode(PIN_VENT1, OUTPUT);
   pinMode(PIN_VENT2, OUTPUT);
@@ -616,7 +848,11 @@ void setup() {
   pinMode(PIN_VT2_OUV, OUTPUT);
   pinMode(PIN_VT2_FERM, OUTPUT);
 
-  // Mise à l'arrêt initiale
+
+  // --------------------------------------------------------------------------
+  // Mise a l'arret initiale
+  // --------------------------------------------------------------------------
+
   digitalWrite(PIN_DESU, LOW);
   digitalWrite(PIN_VENT1, LOW);
   digitalWrite(PIN_VENT2, LOW);
@@ -627,23 +863,32 @@ void setup() {
   digitalWrite(PIN_VT2_OUV, LOW);
   digitalWrite(PIN_VT2_FERM, LOW);
 
-  // Initialisation des boutons
-  btn_manuel.lecture_precedente = digitalRead(PIN_BTN_MANUEL);
-  btn_manuel.etat_stable = btn_manuel.lecture_precedente;
 
-  btn_vt1.lecture_precedente = digitalRead(PIN_BTN_VT1);
-  btn_vt1.etat_stable = btn_vt1.lecture_precedente;
+  // --------------------------------------------------------------------------
+  // Initialisation anti-rebond des sept boutons
+  // --------------------------------------------------------------------------
 
-  btn_vt2.lecture_precedente = digitalRead(PIN_BTN_VT2);
-  btn_vt2.etat_stable = btn_vt2.lecture_precedente;
+  initialiser_bouton(btn_manuel);
+  initialiser_bouton(btn_desu);
+  initialiser_bouton(btn_vent1);
+  initialiser_bouton(btn_vent2);
+  initialiser_bouton(btn_vt1);
+  initialiser_bouton(btn_vt2);
+  initialiser_bouton(btn_v3);
+
+
+  // --------------------------------------------------------------------------
+  // Initialisation de la FSM
+  // --------------------------------------------------------------------------
 
   changer(ARRET);
 
   Serial.println("Systeme Sechoir Baume Shanti initialise.");
 }
 
+
 // ============================================================================
-// 14. LOOP
+// 15. LOOP
 // ============================================================================
 
 void loop() {
@@ -651,19 +896,26 @@ void loop() {
   // 1. Gestion du mode manuel
   gerer_mode_manuel();
 
-  // 2. Gestion des positions manuelles des vannes
+
+  // 2. Gestion des commandes manuelles par bascule
+  gerer_commandes_manuelles();
+
+
+  // 3. Gestion des positions manuelles des vannes
   gerer_positions_manuelles();
 
-  // 3. Lecture des températures
+
+  // 4. Lecture des temperatures
   Entrees e = lire_capteurs();
 
-  // 4. Lecture des boutons des actionneurs
+
+  // 5. Preparation des sorties manuelles
   Sorties manuel;
 
-  manuel.desu = bouton(PIN_BTN_DESU);
-  manuel.vent1 = bouton(PIN_BTN_VENT1);
-  manuel.vent2 = bouton(PIN_BTN_VENT2);
-  manuel.v3 = bouton(PIN_BTN_V3);
+  manuel.desu = commande_desu;
+  manuel.vent1 = commande_vent1;
+  manuel.vent2 = commande_vent2;
+  manuel.v3 = commande_v3;
 
   manuel.vt1 = mode_manuel
     ? position_manuelle_vt1
@@ -673,16 +925,20 @@ void loop() {
     ? position_manuelle_vt2
     : VANNE_XX;
 
-  // 5. Mise à jour de la FSM
+
+  // 6. Mise a jour de la FSM
   fsm_update(e);
 
-  // 6. Calcul des sorties
+
+  // 7. Calcul des sorties selon l'etat courant
   Sorties s = sorties_selon_etat(etat, manuel);
 
-  // 7. Application aux actionneurs
+
+  // 8. Application des sorties aux actionneurs
   appliquer(s);
 
-  // 8. Affichage série toutes les secondes
+
+  // 9. Affichage serie toutes les secondes
   static unsigned long dernier_affichage = 0;
 
   if (millis() - dernier_affichage >= 1000) {
