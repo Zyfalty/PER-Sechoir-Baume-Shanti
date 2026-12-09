@@ -52,7 +52,7 @@ void setup_id(){
     
   can_msg[6] = fct_id;
 
-  Serial.println(*can_msg);
+  Serial1.write(can_msg,14);
 }
 
 void notify_changed_id(){
@@ -70,7 +70,7 @@ void notify_changed_id(){
   for(int i=0; i<8; i++){
     can_msg[7+i] = my_id>>(48-8*i)&0xff;
   }
-  Serial.println(*can_msg);
+  Serial1.write(can_msg,14);
 }
 
 void change_id(char *buff){
@@ -83,7 +83,7 @@ void change_id(char *buff){
 void check_id(char *buff){
   // check if id is the same as the one someone notified, if so, reset id
   unsigned int notified_id = buff;
-  if (my_id = notified_id){
+  if (my_id == notified_id){
     setup_id();
   }
 }
@@ -102,7 +102,7 @@ void send_failed_to_read(){
 
   // no data to send
 
-  Serial.println(*can_msg);
+  Serial1.write(can_msg,14);
 }
 
 void send_temp_hum(){
@@ -116,7 +116,7 @@ void send_temp_hum(){
     fct_id = 2; // used to send temperature and humidity
 
     unsigned char can_msg[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-    // can_msg : id,id,id,id ; ext=0,rtr=0 ; temp,temp,temp ; 0 ; hum,hum,hum
+    // can_msg : id,id,id,id ; ext=0,rtr=0 ; fct_id ;temp,temp,temp ; 0 ; hum,hum,hum
 
     can_msg[0] = my_id>>24;        // id3
     can_msg[1] = my_id>>16&0xff;   // id2
@@ -126,26 +126,31 @@ void send_temp_hum(){
     can_msg[6] = fct_id;
     
     // Put the temp data on bytes 7, 8 and 9
-    for(int i=0; i<4; i++){
+    for(int i=0; i<3; i++){
       can_msg[7+i] = byte(temp)>>(16-8*i)&0xff;
     }
     // Put the hum data on bytes 11, 12 and 13
-    for(int i=0; i<4; i++){
+    for(int i=0; i<3; i++){
       can_msg[11+i] = byte(hum)>>(16-8*i)&0xff;
     }
-    Serial.println(*can_msg);
+    Serial1.write(can_msg,14);
     }
 }
 
 void setup() {
   // init UART baudrate to 9600
-  Serial.begin(9600);
+  Serial1.begin(9600);
   // setup longan parameters
-  Serial.print("+++");                        // init config mode
-  Serial.println("AT+C=08");                  // set CAN baud rate to '08' => 50k/s
-  Serial.println("AT+F=[0][0][00000001]");    // read messages from ID 1 (the aduino giga)
-  Serial.println("AT+F=[0][0][00000003]");    // read broadcasted messages
-  Serial.println("AT+Q");                     // switch back to normal mode
+  Serial1.print("+++");                        // init config mode
+  delay(50);
+  Serial1.println("AT+C=08");                  // set CAN baud rate to '08' => 50k/s
+  delay(50);
+  Serial1.println("AT+F=[0][0][00000001]");    // read messages from ID 1 (the aduino giga)
+  delay(50);
+  Serial1.println("AT+F=[0][0][00000002]");    // read broadcasted messages
+  delay(50);
+  Serial1.println("AT+Q");                     // switch back to normal mode
+  delay(50);
 
   sensor.init();
   
@@ -160,8 +165,8 @@ void loop() {
   unsigned char dta[20];
   unsigned char buff[7];
 
-  while (Serial.available() >= 0) {
-    dta[len++] = Serial.read();
+  while (Serial1.available() > 0) {
+    dta[len++] = Serial1.read();
     if (len==12){
       break;
     }
@@ -169,7 +174,7 @@ void loop() {
   // operations on received data to determine received cmde
   if (len==12){  // just to safeguard
     // extract the fct_id
-    unsigned int fct_to_call = dta[5];
+    unsigned int fct_to_call = dta[4];
     // store the content of the message in a buffer
     for(int i=0; i<7; i++){
       buff[i] = dta[i+5];
@@ -179,12 +184,15 @@ void loop() {
       // 0×0 : test/debug => nothing to do
       case 0x1 :  // 0×1 : ask for temperature and humidity (sent by Giga only)
         send_temp_hum();
+        break;
       // 0×2 : temperature and humidity are XX / XX (sent by Nano only) => should not be received
       // 0×3 : ask for new ID (sent by Nano only) => should not be received
       case 0x4 :  // 0×4 : give new ID (sent by Giga only)
         change_id(buff);
+        break;
       case 0x5 :  // 0×5 : notify of new ID (sent by Nano only)
         check_id(buff);
+        break;
       // 0x6 : notify of read value fail (sent by Nano only)
     }
   }
