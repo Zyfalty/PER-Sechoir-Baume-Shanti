@@ -3,22 +3,39 @@
 // Project Sechoir Baume Shanti
 // intended for Arduino Nano every
 
+// External links
+// Temperature/Humidity sensor : https://www.seeedstudio.com/Grove-I2C-High-Accuracy-Temp-Humi-Sensor-SHT35.html
+// Serial to CAN module : https://docs.longan-labs.cc/1030001/
+
+// libraries
+#include "Seeed_SHT35.h"
+
+// Can ids (link with other arduino cards via the longan module)
 #define ARDUINO_GIGA_ID 1
 #define BROADCAST_ID    2
 #define DEFAULT_ID      3
 
+// Debug mode
 #define FCT_ID_DEBUG    0
 
 unsigned int my_id = DEFAULT_ID;
 // set fct_id to the default value
 // possible values are :
 // 0×0 : test/debug
-// 0×1 : ask for temperature and humidity (Giga only)
-// 0×2 : temperature and humidity are XX / XX (Nano only)
-// 0×3 : ask for new ID (Nano only)
-// 0×4 : give new ID (Giga only)
-// 0×5 : notify of new ID (Nano only)
+// 0×1 : ask for temperature and humidity (sent by Giga only)
+// 0×2 : temperature and humidity are XX / XX (sent by Nano only)
+// 0×3 : ask for new ID (sent by Nano only)
+// 0×4 : give new ID (sent by Giga only)
+// 0×5 : notify of new ID (sent by Nano only)
+// 0x6 : notify of read value fail (sent by Nano only)
 unsigned int fct_id = FCT_ID_DEBUG;
+
+// I2C communication pins (link with temp/hum sensor via I2C)
+#define SDAPIN  A4
+#define SCLPIN  A5
+
+SHT35 sensor(SCLPIN);
+
 
 void setup_id(){
   // set id to default
@@ -28,10 +45,10 @@ void setup_id(){
 
   unsigned char can_msg[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
 
-  can_msg[0] = ARDUINO_GIGA_ID>>24;        // id3
-  can_msg[1] = ARDUINO_GIGA_ID>>16&0xff;   // id2
-  can_msg[2] = ARDUINO_GIGA_ID>>8&0xff;    // id1
-  can_msg[3] = ARDUINO_GIGA_ID&0xff;       // id0
+  can_msg[0] = my_id>>24;        // id3
+  can_msg[1] = my_id>>16&0xff;   // id2
+  can_msg[2] = my_id>>8&0xff;    // id1
+  can_msg[3] = my_id&0xff;       // id0
     
   can_msg[6] = fct_id;
 
@@ -71,20 +88,69 @@ void check_id(char *buff){
   }
 }
 
-void send_temp_humi(){
+void send_failed_to_read(){
+  fct_id = 6; // used to signal that it couldn't read the data
+
+  unsigned char can_msg[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+
+  can_msg[0] = my_id>>24;        // id3
+  can_msg[1] = my_id>>16&0xff;   // id2
+  can_msg[2] = my_id>>8&0xff;    // id1
+  can_msg[3] = my_id&0xff;       // id0
+    
+  can_msg[6] = fct_id;
+
+  // no data to send
+
+  Serial.println(*can_msg);
+}
+
+void send_temp_hum(){
   // send measured temperature and humidity to the Arduino Giga
+  u16 value = 0;
+  u8 data[6] = {0};
+  float temp, hum;  // temp en decimal en °C et hum en decimal en %
+  if (NO_ERROR != sensor.read_meas_data_single_shot(HIGH_REP_WITH_STRCH, &temp, &hum)){
+    send_failed_to_read();
+  } else {
+    fct_id = 2; // used to send temperature and humidity
+
+    unsigned char can_msg[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+    // can_msg : id,id,id,id ; ext=0,rtr=0 ; temp,temp,temp ; 0 ; hum,hum,hum
+
+    can_msg[0] = my_id>>24;        // id3
+    can_msg[1] = my_id>>16&0xff;   // id2
+    can_msg[2] = my_id>>8&0xff;    // id1
+    can_msg[3] = my_id&0xff;       // id0
+      
+    can_msg[6] = fct_id;
+    
+    // Put the temp data on bytes 7, 8 and 9
+    for(int i=0; i<4; i++){
+      can_msg[7+i] = byte(temp)>>(16-8*i)&0xff;
+    }
+    // Put the hum data on bytes 11, 12 and 13
+    for(int i=0; i<4; i++){
+      can_msg[11+i] = byte(hum)>>(16-8*i)&0xff;
+    }
+    Serial.println(*can_msg);
+    }
 }
 
 void setup() {
   // init UART baudrate to 9600
   Serial.begin(9600);
-  // setup longcan parameters
+  // setup longan parameters
   Serial.print("+++");                        // init config mode
   Serial.println("AT+C=08");                  // set CAN baud rate to '08' => 50k/s
   Serial.println("AT+F=[0][0][00000001]");    // read messages from ID 1 (the aduino giga)
   Serial.println("AT+F=[0][0][00000003]");    // read broadcasted messages
   Serial.println("AT+Q");                     // switch back to normal mode
 
+  sensor.init();
+  
+  // setup_id() must be the last operation to be done in the setup as it will
+  // ask the arduino for an answer which are read only in the loop 
   setup_id();
 }
 
@@ -111,14 +177,15 @@ void loop() {
     // use appropriate function
     switch(fct_to_call){
       // 0×0 : test/debug => nothing to do
-      case 0x1 :  // 0×1 : ask for temperature and humidity (Giga only)
-        send_temp_humi();
-      // 0×2 : temperature and humidity are XX / XX (Nano only) => should not be received
-      // 0×3 : ask for new ID (Nano only) => should not be received
-      case 0x4 :  // 0×4 : give new ID (Giga only)
+      case 0x1 :  // 0×1 : ask for temperature and humidity (sent by Giga only)
+        send_temp_hum();
+      // 0×2 : temperature and humidity are XX / XX (sent by Nano only) => should not be received
+      // 0×3 : ask for new ID (sent by Nano only) => should not be received
+      case 0x4 :  // 0×4 : give new ID (sent by Giga only)
         change_id(buff);
-      case 0x5 :  // 0×5 : notify of new ID (Nano only)
+      case 0x5 :  // 0×5 : notify of new ID (sent by Nano only)
         check_id(buff);
+      // 0x6 : notify of read value fail (sent by Nano only)
     }
   }
 }
