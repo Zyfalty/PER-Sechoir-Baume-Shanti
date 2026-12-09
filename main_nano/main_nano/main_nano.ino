@@ -13,7 +13,7 @@
 // Can ids (link with other arduino cards via the longan module)
 #define ARDUINO_GIGA_ID 1
 #define BROADCAST_ID    2
-#define DEFAULT_ID      3
+#define DEFAULT_ID      4
 
 // Debug mode
 #define FCT_ID_DEBUG    0
