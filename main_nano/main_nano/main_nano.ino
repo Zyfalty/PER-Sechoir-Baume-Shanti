@@ -177,7 +177,7 @@ void loop() {
     unsigned int fct_to_call = dta[4];
     // store the content of the message in a buffer
     for(int i=0; i<7; i++){
-      buff[i] = dta[i+5];
+      buff[i] = dta[i+4];
     }
     // use appropriate function
     switch(fct_to_call){
