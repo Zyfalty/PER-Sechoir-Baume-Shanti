@@ -51,6 +51,15 @@ const float ANGLE_ETAT_3 = 90.0;
 // Anti-rebond des boutons
 const unsigned long ANTI_REBOND = 50;
 
+// Communication CAN
+// Can ids (link with other arduino cards via the longan module)
+#define ARDUINO_GIGA_ID 1
+#define BROADCAST_ID    2
+#define DEFAULT_ID      4
+
+// Debug mode
+#define FCT_ID_DEBUG    0
+
 
 // ============================================================================
 // 3. ETATS ET STRUCTURES
@@ -203,6 +212,22 @@ MoteurVanne3Pts moteur_vt2 = {
   PIN_VT2_OUV, PIN_VT2_FERM, 0.0, 0.0, 0, 0
 };
 
+// Communication CAN
+unsigned int my_id = ARDUINO_GIGA_ID;
+// set fct_id to the default value
+// possible values are :
+// 0×0 : test/debug
+// 0×1 : ask for temperature and humidity (sent by Giga only)
+// 0×2 : temperature and humidity are XX / XX (sent by Nano only)
+// 0×3 : ask for new ID (sent by Nano only)
+// 0×4 : give new ID (sent by Giga only)
+// 0×5 : notify of new ID (sent by Nano only)
+// 0x6 : notify of read value fail (sent by Nano only)
+unsigned int fct_id = FCT_ID_DEBUG;
+
+// Entrees
+Entrees e = {0,0,0,0,0,true};
+
 
 // ============================================================================
 // 5. GESTION DES BOUTONS
@@ -334,9 +359,25 @@ void gerer_commandes_manuelles() {
 // 6. LECTURE DES CAPTEURS
 // ============================================================================
 
-Entrees lire_capteurs() {
+interroger_capteurs(){
+  fct_id = 1; // used to ask for read values
 
-  Entrees e;
+  unsigned char can_msg[14] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0};
+
+  can_msg[0] = my_id>>24;        // id3
+  can_msg[1] = my_id>>16&0xff;   // id2
+  can_msg[2] = my_id>>8&0xff;    // id1
+  can_msg[3] = my_id&0xff;       // id0
+    
+  can_msg[6] = fct_id;
+
+  // no data to send
+
+  Serial1.write(can_msg,14);
+}
+
+Entrees interpreter_capteurs(char *buff) {
+  // Extraire la temperature et l humidite
 
   // Valeurs provisoires en attendant le CAN
   e.Tdes = can_Tdes;
@@ -871,6 +912,15 @@ void setup() {
 
   Serial.begin(115200);
 
+  // init UART baudrate to 9600
+  Serial1.begin(9600);
+  // setup longan parameters
+  Serial1.print("+++");                        // init config mode
+  delay(50);
+  Serial1.println("AT+C=08");                  // set CAN baud rate to '08' => 50k/s
+  delay(50);
+  Serial1.println("AT+Q");                     // switch back to normal mode
+  delay(50);
 
   // --------------------------------------------------------------------------
   // Initialisation des boutons
@@ -958,7 +1008,8 @@ void loop() {
 
   // 4. Lecture des temperatures
   lire_commande_test();   // TEST - A RETIRER avec le CAN
-  Entrees e = lire_capteurs();
+  interroger_capteurs();
+  Entrees e = interpreter_capteurs();
 
 
   // 5. Preparation des sorties manuelles
@@ -998,5 +1049,40 @@ void loop() {
     dernier_affichage = millis();
 
     afficher(e, s);
+  }
+
+  // Reception CAN
+  int len = 0;
+  unsigned char dta[20];
+  unsigned char buff[7];
+
+  while (Serial1.available() > 0) {
+    dta[len++] = Serial1.read();
+    if (len==12){
+      break;
+    }
+  }
+  // operations on received data to determine received cmde
+  if (len==12){  // just to safeguard
+    // extract the fct_id
+    unsigned int fct_to_call = dta[4];
+    // store the content of the message in a buffer
+    for(int i=0; i<7; i++){
+      buff[i] = dta[i+4];
+    }
+    // use appropriate function
+    switch(fct_to_call){
+      // 0×0 : test/debug => nothing to do
+      // 0x1 : 0×1 : ask for temperature and humidity (sent by Giga only) => should not be received
+      case 0x2 : // temperature and humidity are XX / XX (sent by Nano only)
+        e =
+        break;
+      case 0x3 : // ask for new ID (sent by Nano only)
+        break;
+      // 0x4 : 0×4 : give new ID (sent by Giga only) => should not be received
+      // 0x5 : 0×5 : notify of new ID (sent by Nano only) => should not be received
+      case 0x6 : // notify of read value fail (sent by Nano only)
+        break;
+    }
   }
 }
