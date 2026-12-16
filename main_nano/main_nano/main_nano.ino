@@ -18,6 +18,8 @@
 // Debug mode
 #define FCT_ID_DEBUG    0
 
+#define DEBUG           0
+
 unsigned int my_id = DEFAULT_ID;
 // set fct_id to the default value
 // possible values are :
@@ -36,6 +38,22 @@ unsigned int fct_id = FCT_ID_DEBUG;
 
 SHT35 sensor(SCLPIN);
 
+#if DEBUG
+void print_monitor_debug(unsigned char can_msg[14]){
+  Serial.println("----------------------------------------");
+  Serial.print("Sent msg with id : ");
+  Serial.println(my_id);
+  Serial.print("fct_id is : ");
+  Serial.println(fct_id);
+  Serial.print("The message is : ");
+  for(int i=0;i<14;i++){
+    Serial.print(can_msg[i]);
+    Serial.print("  ");
+  }
+  Serial.println();
+}
+#endif
+
 
 void setup_id(){
   // set id to default
@@ -51,6 +69,10 @@ void setup_id(){
   can_msg[3] = my_id&0xff;       // id0
     
   can_msg[6] = fct_id;
+
+#if DEBUG
+  print_monitor_debug(can_msg);
+#endif
 
   Serial1.write(can_msg,14);
 }
@@ -70,6 +92,11 @@ void notify_changed_id(){
   for(int i=0; i<8; i++){
     can_msg[7+i] = my_id>>(48-8*i)&0xff;
   }
+
+#if DEBUG
+  print_monitor_debug(can_msg);
+#endif
+
   Serial1.write(can_msg,14);
 }
 
@@ -100,8 +127,11 @@ void send_failed_to_read(){
     
   can_msg[6] = fct_id;
 
-  // no data to send
+#if DEBUG
+  print_monitor_debug(can_msg);
+#endif
 
+  // no data to send
   Serial1.write(can_msg,14);
 }
 
@@ -133,11 +163,20 @@ void send_temp_hum(){
     for(int i=0; i<3; i++){
       can_msg[11+i] = byte(hum)>>(16-8*i)&0xff;
     }
+
+#if DEBUG
+    print_monitor_debug(can_msg);
+#endif
+
     Serial1.write(can_msg,14);
     }
 }
 
 void setup() {
+#if DEBUG
+  // init Serial monitor
+  Serial.begin(9600);
+#endif
   // init UART baudrate to 9600
   Serial1.begin(9600);
   // setup longan parameters
@@ -164,6 +203,23 @@ void loop() {
   int len = 0;
   unsigned char dta[20];
   unsigned char buff[7];
+
+#if DEBUG
+  if(Serial.available()>0){
+    int cmd = Serial.read();
+    switch(cmd){
+      case 49 : //'1'
+        send_temp_hum();
+        break;
+      case 50 : //'2'
+        change_id(buff);
+        break;
+      case 51 : //'3'
+        check_id(buff);
+        break;
+    }
+  }
+#endif
 
   while (Serial1.available() > 0) {
     dta[len++] = Serial1.read();
