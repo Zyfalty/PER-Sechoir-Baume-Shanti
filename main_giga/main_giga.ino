@@ -1075,7 +1075,7 @@ void loop() {
       // 0×0 : test/debug => nothing to do
       // 0x1 : 0×1 : ask for temperature and humidity (sent by Giga only) => should not be received
       case 0x2 : // temperature and humidity are XX / XX (sent by Nano only)
-        e =
+  
         break;
       case 0x3 : // ask for new ID (sent by Nano only)
         break;
